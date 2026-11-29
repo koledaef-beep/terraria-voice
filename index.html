@@ -1,0 +1,1769 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0d1b4b">
+<title>Terraria Voice — голосовые звонки с друзьями</title>
+
+<!-- Пиксельный шрифт с кириллицей + Roboto -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+<!-- PeerJS с официального CDN unpkg -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<style>
+/* ===================== БАЗА ===================== */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: 'Roboto', Arial, sans-serif;
+  color: #e8ecff;
+  background: #050a24;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+h1, h2, h3, .btn, .field-label, .top-title, .card-name, .tag, #roomCodeLabel, #playerCount, #volumeValue, #loadingText, #joinCodeInput {
+  font-family: 'Pixelify Sans', monospace;
+}
+.hidden { display: none !important; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: rgba(17,23,54,.6); border-radius: 5px; }
+::-webkit-scrollbar-thumb { background: #4f66b8; border-radius: 5px; border: 2px solid #111736; }
+::-webkit-scrollbar-thumb:hover { background: #ffd700; }
+
+/* ===================== ФОН: СЛОИ ===================== */
+#bgScene, #bgStars, #bgVignette { position: fixed; inset: 0; pointer-events: none; }
+#bgScene {
+  z-index: -3;
+  background-size: cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+#bgScene.custom-photo { image-rendering: auto; }
+#bgStars {
+  z-index: -2;
+  background-size: cover;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: twinkle 3.5s ease-in-out infinite alternate;
+}
+#bgVignette {
+  z-index: -1;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(2,4,16,.55) 100%);
+}
+@keyframes twinkle { from { opacity: .45; } to { opacity: 1; } }
+
+/* ===================== ПАНЕЛИ «ЯЧЕЙКИ ИНВЕНТАРЯ» ===================== */
+.panel {
+  background: rgba(26, 35, 78, 0.88);
+  border: 2px solid #4f66b8;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px #111736, 0 6px 18px rgba(0,0,0,.45);
+}
+
+/* ===================== КНОПКИ И ПОЛЯ ===================== */
+.btn {
+  font-size: 17px;
+  color: #e8ecff;
+  background: rgba(26,35,78,.92);
+  border: 2px solid #4f66b8;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px #111736;
+  padding: 9px 16px;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, color .15s, transform .05s;
+  user-select: none;
+  touch-action: manipulation;
+}
+.btn:hover:not(:disabled) {
+  border-color: #ffd700;
+  color: #ffd700;
+  box-shadow: inset 0 0 0 2px #111736, 0 0 14px rgba(255,215,0,.45);
+}
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn:focus-visible { outline: 2px solid #ffd700; outline-offset: 2px; }
+.btn-gold { color: #ffd700; border-color: #8a7a2a; }
+.btn-danger { background: rgba(96,22,22,.92); border-color: #b84f4f; color: #ffd9d9; }
+.btn-danger:hover:not(:disabled) {
+  border-color: #ff6b5e; color: #fff;
+  box-shadow: inset 0 0 0 2px #360d0d, 0 0 14px rgba(255,80,60,.5);
+}
+.btn-big { font-size: 20px; padding: 12px 22px; }
+.btn-small { font-size: 14px; padding: 5px 10px; }
+.btn.off { border-color: #b84f4f; color: #ff9d94; }
+.text-input {
+  font-family: 'Roboto', sans-serif;
+  font-size: 15px;
+  color: #e8ecff;
+  background: rgba(17,23,54,.9);
+  border: 2px solid #4f66b8;
+  border-radius: 8px;
+  padding: 9px 12px;
+  outline: none;
+  width: 100%;
+  transition: border-color .15s, box-shadow .15s;
+}
+.text-input:focus { border-color: #ffd700; box-shadow: 0 0 10px rgba(255,215,0,.35); }
+.text-input::placeholder { color: #8a93c4; }
+
+/* ===================== ВЕРХНЯЯ ПАНЕЛЬ ===================== */
+.top-bar {
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  gap: 10px;
+  position: relative;
+  z-index: 2;
+}
+.top-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 22px; color: #ffd700;
+  text-shadow: 0 2px 0 #5a4500, 0 3px 8px #000;
+}
+.top-title img { width: 26px; height: 26px; image-rendering: pixelated; }
+
+/* ===================== ЛОББИ ===================== */
+.screen { position: relative; z-index: 1; }
+#lobbyScreen {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 8px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.game-logo {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: clamp(38px, 7vw, 58px);
+  font-weight: 700;
+  color: #ffd700;
+  letter-spacing: 2px;
+  text-shadow: 0 3px 0 #7a5a00, 0 6px 0 rgba(0,0,0,.35), 0 10px 24px #000;
+}
+.tagline { margin: 0; text-align: center; color: #aab4e8; font-size: 14px; }
+.profile-panel, .connect-panel { padding: 16px 18px; }
+.panel-title { margin: 0 0 12px; font-size: 21px; color: #ffd700; }
+.profile-row { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 10px; }
+.avatar-col { display: flex; flex-direction: column; align-items: center; flex: none; }
+.avatar-big {
+  position: relative;
+  width: 104px; height: 104px;
+  border: 3px solid #ffd700;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px #111736, 0 0 12px rgba(0,0,0,.4);
+  overflow: hidden;
+  background: #111736;
+}
+.avatar-big img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; display: block; }
+.avatar-edit {
+  position: absolute; right: 4px; bottom: 4px;
+  width: 30px; height: 30px;
+  border-radius: 8px;
+  border: 2px solid #4f66b8;
+  background: rgba(17,23,54,.9);
+  color: #fff; cursor: pointer; font-size: 14px; line-height: 1;
+}
+.avatar-edit:hover { border-color: #ffd700; }
+.avatar-reset {
+  margin-top: 6px; width: 104px; text-align: center;
+  font-size: 12px; color: #8a93c4;
+  background: none; border: none; cursor: pointer; text-decoration: underline;
+}
+.avatar-reset:hover { color: #ffd700; }
+.profile-fields { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-label { font-size: 15px; color: #aab4e8; margin: 2px 0 0; display: block; }
+.swatch-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.swatch {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  border: 3px solid currentColor;
+  cursor: pointer;
+  background: rgba(17,23,54,.9);
+  position: relative; padding: 0;
+  transition: box-shadow .15s, transform .1s;
+}
+.swatch:hover { transform: scale(1.12); }
+.swatch.selected { box-shadow: 0 0 0 2px #111736, 0 0 12px currentColor; }
+.swatch.selected::after {
+  content: '✓';
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: currentColor; font-size: 14px; font-weight: 700;
+}
+.color-name { font-size: 13px; color: #8a93c4; }
+.class-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.class-btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px;
+  font-family: 'Pixelify Sans', monospace;
+  font-size: 14px; color: #e8ecff;
+  background: rgba(17,23,54,.85);
+  border: 2px solid #4f66b8;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+.class-btn img { width: 22px; height: 22px; image-rendering: pixelated; flex: none; }
+.class-btn:hover { border-color: #ffd700; }
+.class-btn.selected { border-color: #ffd700; color: #ffd700; box-shadow: 0 0 10px rgba(255,215,0,.4); }
+#btnCreate { width: 100%; }
+.divider { display: flex; align-items: center; gap: 10px; color: #8a93c4; font-size: 13px; margin: 12px 0; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 2px; background: #2c3a7a; border-radius: 1px; }
+.join-row { display: flex; gap: 10px; }
+#joinCodeInput {
+  flex: 1;
+  font-size: 20px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  text-align: center;
+}
+.hint { font-size: 12.5px; color: #8a93c4; margin: 12px 0 0; line-height: 1.55; }
+
+/* ===================== ЭКРАН КОМНАТЫ ===================== */
+#roomScreen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 14px;
+  height: calc(100vh - 58px);
+  height: calc(100dvh - 58px);
+  min-height: 430px;
+}
+.room-header {
+  flex: none;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 8px 14px; flex-wrap: wrap;
+}
+.room-code-box { display: flex; align-items: center; gap: 10px; font-size: 17px; color: #aab4e8; }
+#roomCodeLabel { color: #ffd700; font-size: 22px; letter-spacing: 3px; }
+#playerCount { font-size: 16px; color: #aab4e8; }
+#playerCount.full { color: #ff9d94; }
+.room-body {
+  flex: 1; min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 12px;
+}
+#cardsGrid {
+  display: flex; flex-wrap: wrap; gap: 14px;
+  justify-content: center;
+  align-content: center;
+  align-content: safe center;
+  overflow-y: auto;
+  padding: 6px;
+  min-height: 0;
+}
+
+/* Карточка игрока — ячейка инвентаря */
+.card {
+  width: 184px;
+  padding: 14px 12px 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  position: relative;
+  transition: border-color .12s;
+}
+.card:hover { border-color: #ffd700; box-shadow: inset 0 0 0 2px #111736, 0 0 12px rgba(255,215,0,.35); }
+.card.speaking { border-color: #ffd700; animation: speakPulse .8s ease-in-out infinite alternate; }
+@keyframes speakPulse {
+  from { box-shadow: inset 0 0 0 2px #111736, 0 0 8px rgba(255,215,0,.35); }
+  to   { box-shadow: inset 0 0 0 2px #111736, 0 0 24px rgba(255,215,0,.8); }
+}
+.card-top {
+  position: absolute; top: 6px; left: 8px; right: 8px;
+  display: flex; justify-content: space-between;
+  pointer-events: none;
+}
+.tag {
+  font-size: 11px; padding: 1px 7px; border-radius: 6px;
+  background: rgba(17,23,54,.9);
+  border: 1px solid #4f66b8; color: #aab4e8;
+}
+.tag-you { color: #7ec8ff; border-color: #3b6fb8; }
+.tag-host { color: #ffd700; border-color: #8a7a2a; margin-left: auto; }
+.avatar-wrap {
+  width: 92px; height: 92px;
+  border: 3px solid #fff;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px #111736;
+  overflow: hidden; position: relative;
+  background: #111736;
+  transition: box-shadow .15s;
+}
+.card.speaking .avatar-wrap { box-shadow: inset 0 0 0 2px #111736, 0 0 14px rgba(255,215,0,.65); }
+.avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; image-rendering: pixelated; }
+.mute-badge {
+  position: absolute; right: 3px; bottom: 3px;
+  width: 24px; height: 24px;
+  border-radius: 7px;
+  background: rgba(96,22,22,.95);
+  border: 2px solid #b84f4f;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px;
+}
+.card-name { font-size: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-class { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #aab4e8; }
+.class-icon { width: 18px; height: 18px; image-rendering: pixelated; }
+.level-bar { width: 82%; height: 5px; background: #111736; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px #2c3a7a; }
+.level-fill { height: 100%; width: 0; background: linear-gradient(90deg, #3fd44f, #ffd700); border-radius: 3px; transition: width .09s linear; }
+
+/* ===================== ЧАТ ===================== */
+.chat-panel { display: flex; flex-direction: column; min-height: 0; padding: 12px; }
+.chat-title { margin: 0 0 8px; font-size: 18px; color: #ffd700; }
+#chatMessages { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 6px; }
+.msg {
+  font-size: 13.5px; line-height: 1.45;
+  word-break: break-word;
+  background: rgba(17,23,54,.55);
+  border-radius: 8px; padding: 6px 8px;
+}
+.msg .time { color: #5f6a9e; font-size: 11px; margin-right: 6px; }
+.msg .name { font-weight: 700; }
+.msg.own { background: rgba(35,48,102,.6); }
+.msg a { color: #7ec8ff; }
+.msg.system { background: none; text-align: center; color: #c9b45a; font-size: 12px; font-style: italic; padding: 2px 4px; }
+.chat-input-row { display: flex; gap: 8px; margin-top: 10px; }
+#chatInput { flex: 1; min-width: 0; }
+#btnSendChat { flex: none; width: 44px; }
+
+/* ===================== НИЖНЯЯ ПАНЕЛЬ ===================== */
+.control-bar {
+  flex: none;
+  display: flex; align-items: center; justify-content: center;
+  gap: 12px; padding: 10px 14px; flex-wrap: wrap;
+}
+.volume-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #aab4e8; }
+#volumeSlider { width: 130px; accent-color: #ffd700; cursor: pointer; }
+#volumeValue { min-width: 42px; text-align: right; color: #e8ecff; }
+
+/* ===================== ТОСТЫ / ЗАГРУЗКА / МОДАЛКА ===================== */
+#toasts {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 1000;
+  display: flex; flex-direction: column; gap: 8px; align-items: center;
+  width: min(92vw, 480px);
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  background: rgba(26,35,78,.95);
+  border: 2px solid #4f66b8;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px #111736, 0 6px 18px rgba(0,0,0,.5);
+  padding: 10px 16px;
+  font-size: 14px; line-height: 1.4;
+  animation: toastIn .22s ease-out;
+  max-width: 100%;
+}
+.toast.error { border-color: #ff6b5e; color: #ffd9d9; }
+.toast.success { border-color: #3fd44f; color: #d9ffde; }
+.toast.fade { opacity: 0; transition: opacity .4s; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: translateY(0); } }
+#loadingOverlay {
+  position: fixed; inset: 0; z-index: 900;
+  background: rgba(4,7,22,.72);
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(2px);
+}
+.loading-panel { padding: 22px 30px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+#loadingText { font-size: 19px; color: #ffd700; }
+.spinner { display: flex; gap: 6px; }
+.spinner i { width: 10px; height: 10px; background: #ffd700; animation: pixBounce .9s ease-in-out infinite; }
+.spinner i:nth-child(2) { animation-delay: .15s; background: #4f8cff; }
+.spinner i:nth-child(3) { animation-delay: .3s; background: #3fd44f; }
+@keyframes pixBounce { 0%, 100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(-9px); opacity: 1; } }
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 800;
+  background: rgba(4,7,22,.6);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+.modal { width: min(94vw, 430px); max-height: 90vh; overflow-y: auto; padding: 18px; }
+.modal h2 { margin: 0 0 12px; color: #ffd700; font-size: 21px; }
+.biome-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.biome-btn {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px;
+  font-family: 'Pixelify Sans', monospace;
+  font-size: 15px; color: #e8ecff; text-align: center;
+  background: rgba(17,23,54,.85);
+  border: 2px solid #4f66b8;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.biome-btn:hover { border-color: #ffd700; color: #ffd700; }
+.biome-btn.active { border-color: #ffd700; color: #ffd700; box-shadow: 0 0 10px rgba(255,215,0,.4); }
+.biome-preview { display: block; height: 44px; border-radius: 6px; border: 1px solid #111736; }
+.bp-forest { background: linear-gradient(#0d1b4b 0%, #1c3a6e 62%, #0f2d14 62%, #1c5a28 100%); }
+.bp-crimson { background: linear-gradient(#3d0a12 0%, #6e1620 62%, #33090f 62%, #6e1620 100%); }
+.bp-corruption { background: linear-gradient(#22103f 0%, #3c2166 62%, #1e1038 62%, #3c2166 100%); }
+.bp-dungeon { background: repeating-linear-gradient(0deg, #1b2a52 0 6px, #0e1631 6px 7px); }
+.modal .btn { margin-top: 10px; width: 100%; }
+
+/* ===================== АДАПТИВ ===================== */
+@media (max-width: 900px) {
+  #roomScreen { height: auto; min-height: calc(100dvh - 58px); }
+  .room-body { grid-template-columns: 1fr; }
+  #cardsGrid { min-height: 220px; }
+  .chat-panel { height: 250px; }
+  .card { width: 158px; }
+  .class-grid { grid-template-columns: 1fr 1fr; }
+  .profile-row { flex-direction: column; align-items: center; }
+  .profile-fields { width: 100%; }
+  .join-row { flex-direction: column; }
+  .control-bar { gap: 8px; }
+  .btn { font-size: 15px; }
+  .top-title { font-size: 18px; }
+}
+</style>
+</head>
+<body>
+
+<!-- Слои фона -->
+<div id="bgScene"></div>
+<div id="bgStars"></div>
+<div id="bgVignette"></div>
+
+<!-- Верхняя панель -->
+<header class="top-bar">
+  <div class="top-title"><img id="logoIcon" alt="">Terraria Voice</div>
+  <button id="btnBgMenu" class="btn" type="button">🎨 Сменить фон</button>
+</header>
+
+<!-- ===================== ЛОББИ ===================== -->
+<main id="lobbyScreen" class="screen">
+  <h1 class="game-logo">Terraria Voice</h1>
+  <p class="tagline">Голосовые звонки с друзьями · до 5 игроков в мире · P2P</p>
+
+  <section class="panel profile-panel">
+    <h2 class="panel-title">⚒ Твой персонаж</h2>
+    <div class="profile-row">
+      <div class="avatar-col">
+        <div class="avatar-big" id="profileAvatarWrap">
+          <img id="profileAvatarImg" alt="Аватар">
+          <button id="btnAvatarUpload" class="avatar-edit" type="button" title="Загрузить аватар">📷</button>
+        </div>
+        <button id="btnAvatarReset" class="avatar-reset" type="button">Сбросить аватар</button>
+        <input type="file" id="avatarInput" accept="image/*" hidden>
+      </div>
+      <div class="profile-fields">
+        <label class="field-label" for="nickInput">Ник игрока</label>
+        <input id="nickInput" class="text-input" maxlength="20" placeholder="Например, Guide" autocomplete="off">
+        <span class="field-label">Цвет рамки аватарки</span>
+        <div id="colorRow" class="swatch-row"></div>
+      </div>
+    </div>
+    <span class="field-label">Класс / статус</span>
+    <div id="classRow" class="class-grid"></div>
+  </section>
+
+  <section class="panel connect-panel">
+    <button id="btnCreate" class="btn btn-gold btn-big" type="button">🌍 Создать комнату</button>
+    <div class="divider"><span>или войти по коду</span></div>
+    <div class="join-row">
+      <input id="joinCodeInput" class="text-input" maxlength="6" placeholder="КОД" autocomplete="off" spellcheck="false">
+      <button id="btnJoin" class="btn btn-big" type="button">🚪 Войти в комнату</button>
+    </div>
+    <p class="hint">При входе браузер спросит доступ к микрофону — разреши его. Звук идёт напрямую между игроками (P2P), сервер PeerJS только знакомит вас. Микрофон работает на HTTPS или localhost. Совет: играйте в наушниках, чтобы не было эха.</p>
+  </section>
+</main>
+
+<!-- ===================== КОМНАТА ===================== -->
+<main id="roomScreen" class="screen hidden">
+  <header class="panel room-header">
+    <div class="room-code-box">🌍 Мир: <span id="roomCodeLabel"></span>
+      <button id="btnCopyCode" class="btn btn-small" type="button" title="Скопировать код">📋 Копировать</button>
+    </div>
+    <div id="playerCount">Игроки: 1/5</div>
+  </header>
+
+  <div class="room-body">
+    <section id="cardsGrid" aria-label="Игроки"></section>
+    <aside class="panel chat-panel">
+      <h2 class="chat-title">💬 Чат мира</h2>
+      <div id="chatMessages"></div>
+      <div class="chat-input-row">
+        <input id="chatInput" class="text-input" maxlength="500" placeholder="Сообщение или ссылка..." autocomplete="off">
+        <button id="btnSendChat" class="btn" type="button" title="Отправить">➤</button>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="panel control-bar">
+    <button id="btnMic" class="btn" type="button">🎙 Микрофон: Вкл</button>
+    <button id="btnSound" class="btn" type="button">🔊 Звук: Вкл</button>
+    <div class="volume-box">
+      <span>Громкость</span>
+      <input type="range" id="volumeSlider" min="0" max="100" value="100">
+      <span id="volumeValue">100%</span>
+    </div>
+    <button id="btnLeave" class="btn btn-danger" type="button">🚪 Выйти из мира</button>
+  </footer>
+</main>
+
+<!-- ===================== МОДАЛКА СМЕНЫ ФОНА ===================== -->
+<div id="bgModal" class="modal-overlay hidden">
+  <div class="panel modal">
+    <h2>🎨 Смена биома</h2>
+    <div class="biome-grid">
+      <button class="biome-btn" data-biome="forest" type="button"><span class="biome-preview bp-forest"></span>Ночной лес</button>
+      <button class="biome-btn" data-biome="crimson" type="button"><span class="biome-preview bp-crimson"></span>Багрянец</button>
+      <button class="biome-btn" data-biome="corruption" type="button"><span class="biome-preview bp-corruption"></span>Искажение</button>
+      <button class="biome-btn" data-biome="dungeon" type="button"><span class="biome-preview bp-dungeon"></span>Подземелье</button>
+    </div>
+    <button id="btnCustomBg" class="btn" type="button">🖼 Загрузить свою картинку</button>
+    <input type="file" id="customBgInput" accept="image/*" hidden>
+    <button id="btnCloseBg" class="btn" type="button">Закрыть</button>
+  </div>
+</div>
+
+<!-- Загрузка -->
+<div id="loadingOverlay" class="hidden">
+  <div class="panel loading-panel">
+    <div class="spinner"><i></i><i></i><i></i></div>
+    <span id="loadingText">Загрузка...</span>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<div id="audioContainer" style="display:none"></div>
+<noscript><div class="panel" style="max-width:480px;margin:40px auto;padding:20px;text-align:center">Для игры нужен JavaScript. Включи его в браузере.</div></noscript>
+
+<script>
+'use strict';
+
+/* =====================================================================
+   TERRARIA VOICE — голосовой чат с друзьями (до 5 игроков в мире).
+   Сеть: PeerJS (облачный сигнальный сервер peerjs.com), топология
+   full mesh: каждый участник соединён аудио+данными с каждым.
+   ===================================================================== */
+
+/* ----------------------------- Константы ----------------------------- */
+const MAX_PLAYERS = 5;
+const ROOM_PREFIX = 'terraria-voice-v1-';
+const CODE_LENGTH = 6;
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const SPEAK_THRESHOLD = 0.035;
+const SPEAK_HOLD_MS = 300;
+const METER_INTERVAL_MS = 60;
+
+const FRAME_COLORS = [
+  { id: 'white',  name: 'Белый',     hex: '#ffffff' },
+  { id: 'blue',   name: 'Синий',     hex: '#4f8cff' },
+  { id: 'green',  name: 'Зелёный',   hex: '#3fd44f' },
+  { id: 'orange', name: 'Оранжевый', hex: '#ff8c1a' },
+  { id: 'pink',   name: 'Розовый',   hex: '#ff5fa2' },
+  { id: 'gold',   name: 'Золотой',   hex: '#ffd700' }
+];
+
+const CLASSES = [
+  { id: 'warrior',  name: 'Воин' },
+  { id: 'ranger',   name: 'Стрелок' },
+  { id: 'mage',     name: 'Маг' },
+  { id: 'summoner', name: 'Призыватель' },
+  { id: 'builder',  name: 'Строю дом' },
+  { id: 'boss',     name: 'Бьём босса' }
+];
+
+/* Пиксель-арт: карты символов -> палитра (рендерятся в canvas). */
+const PIXEL_ART = {
+  warrior: { palette: { W: '#e8f0ff', S: '#9fb4d8', G: '#ffd700', H: '#8b5a2b' }, map: ['..........W.','.........WW.','........WSW.','.......WSW..','......WSW...','.....WSW....','....WSW.....','..G.WSW.....','...GWS......','..HGGG......','.HH..G......','GG..........'] },
+  ranger: { palette: { B: '#8b5a2b', S: '#dddddd', A: '#c9a86a', W: '#e8f0ff' }, map: ['..BBB.......','.B...B......','.B....B.....','S.....B.....','S.....B.....','SAAAAAW.....','S.....B.....','S.....B.....','.B....B.....','.B...B......','..BBB.......','............'] },
+  mage: { palette: { P: '#8a2be2', L: '#d8a7ff', G: '#ffd700', B: '#8b5a2b' }, map: ['....PP......','...PLLP.....','...PLLP.....','....PP......','....GG......','....BB......','....BB......','....BB......','....BB......','....BB......','....BB......','............'] },
+  summoner: { palette: { G: '#3fd44f', L: '#a8ff9e', E: '#123a1a' }, map: ['............','............','....GGGG....','...GLLGGG...','..GLLGGGGG..','..GGEGGEGG..','.GGGEGGEGGG.','.GGGGGGGGGG.','.GGGGGGGGGG.','..GGGGGGGG..','............','............'] },
+  builder: { palette: { R: '#c0392b', W: '#8b5a2b', B: '#7ec8ff', D: '#5a3a1a' }, map: ['.....RR.....','....RRRR....','...RRRRRR...','..RRRRRRRR..','.RRRRRRRRRR.','..WWWWWWWW..','..WBBWWDDW..','..WBBWWDDW..','..WWWWWDDW..','..WWWWWDDW..','..WWWWWWWW..','............'] },
+  boss: { palette: { W: '#f0f0f0', R: '#d63031', P: '#1a1a2e' }, map: ['............','...WWWWWW...','..WWWWWWWW..','.WWWRRRRWWW.','.WWRRPPRRWW.','.WWRRPPRRWW.','.WWWRRRRWWW.','..WWWWWWWW..','...WWWWWW...','....W..W....','...W....W...','............'] },
+  guy: { palette: { H: '#7a4a21', S: '#f2c79b', W: '#ffffff', E: '#2b4bd7', M: '#c98a6b', R: '#b03a3a' }, map: ['................','.....HHHHHH.....','....HHHHHHHH....','...HHHHHHHHHH...','...HHSSSSSSHH...','...HSSSSSSSSH...','...HSSWESSWES...','...HSSSSSSSSH...','...HSSSMMSSSH...','....SSSSSSSS....','.....SSSSSS.....','....RRRRRRRR....','...RRRRRRRRRR...','...RR.RRRR.RR...','................','................'] },
+  tree: { palette: { G: '#2e8b3a', L: '#5ad46a', T: '#6b4423' }, map: ['....GGGG....','..GGGGGGGG..','.GGLGGGGGGG.','.GGGGGGLGGG.','..GGGGGGGG..','....GGGG....','.....TT.....','.....TT.....','.....TT.....','.....TT.....','....TTTT....','............'] }
+};
+
+const BIOMES = {
+  forest:     { title: 'Ночной лес', skyTop: '#050a24', skyMid: '#0d1b4b', skyBot: '#1c3a6e', moon: '#f5f0c8', moonCrater: '#d9d29a', far: '#101d40', near: '#0a1430', canopy: '#07230f', trunk: '#0a1a0c', ground: '#0f2d14', grass: '#1c5a28', star: '#ffffff' },
+  crimson:    { title: 'Багрянец',   skyTop: '#1a040a', skyMid: '#3d0a12', skyBot: '#6e1620', moon: '#ff7a66', moonCrater: '#d94a3f', far: '#2a0810', near: '#1c050b', canopy: '#3f0d16', trunk: '#2a070d', ground: '#33090f', grass: '#6e1620', star: '#ffb3a6' },
+  corruption: { title: 'Искажение',  skyTop: '#0b0418', skyMid: '#22103f', skyBot: '#3c2166', moon: '#c9a6ff', moonCrater: '#9a6fe0', far: '#1a0d33', near: '#120826', canopy: '#26124a', trunk: '#1a0c33', ground: '#1e1038', grass: '#3c2166', star: '#d9c2ff' },
+  dungeon:    { title: 'Подземелье', star: '#7ec8ff' }
+};
+
+/* ----------------------------- Утилиты ----------------------------- */
+function $(id) { return document.getElementById(id); }
+function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function linkify(escapedText) {
+  return escapedText.replace(/https?:\/\/[^\s]+/g, function(url) {
+    let clean = url.replace(/(&quot;|&#39;|&lt;|&gt;)+$/g, '');
+    let trail = '';
+    const m = /[.,;:!?)]+$/.exec(clean);
+    if (m) { trail = m[0]; clean = clean.slice(0, clean.length - trail.length); }
+    return '<a href="' + clean + '" target="_blank" rel="noopener noreferrer">' + clean + '</a>' + trail;
+  });
+}
+
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return function() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+function svgToUrl(svg) { return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")'; }
+
+function generateCode() {
+  const arr = new Uint32Array(CODE_LENGTH);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) { crypto.getRandomValues(arr); }
+  else { for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 4294967296); }
+  let out = '';
+  for (let i = 0; i < CODE_LENGTH; i++) out += CODE_ALPHABET[arr[i] % CODE_ALPHABET.length];
+  return out;
+}
+
+function normalizeCode(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH); }
+
+function codeCharsValid(code) {
+  for (let i = 0; i < code.length; i++) { if (CODE_ALPHABET.indexOf(code[i]) === -1) return false; }
+  return true;
+}
+
+function colorHex(colorId) { const c = FRAME_COLORS.find(function(x) { return x.id === colorId; }); return c ? c.hex : '#ffd700'; }
+function colorName(colorId) { const c = FRAME_COLORS.find(function(x) { return x.id === colorId; }); return c ? c.name : 'Золотой'; }
+function validColorHex(hex) { return FRAME_COLORS.some(function(c) { return c.hex === hex; }) ? hex : '#ffffff'; }
+function className(classId) { const c = CLASSES.find(function(x) { return x.id === classId; }); return c ? c.name : 'Воин'; }
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) { return navigator.clipboard.writeText(text); }
+  return new Promise(function(resolve, reject) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    if (ok) resolve(); else reject(new Error('copy failed'));
+  });
+}
+
+/* Читает картинку с устройства, уменьшает и (опционально) режет квадратом. */
+function fileToResizedDataURL(file, maxSize, square, quality) {
+  return new Promise(function(resolve, reject) {
+    if (!file || !file.type || file.type.indexOf('image/') !== 0) { reject(new Error('Это не изображение. Выбери файл картинки (PNG, JPG, WebP...).')); return; }
+    const reader = new FileReader();
+    reader.onerror = function() { reject(new Error('Не удалось прочитать файл.')); };
+    reader.onload = function() {
+      const img = new Image();
+      img.onerror = function() { reject(new Error('Не удалось открыть изображение.')); };
+      img.onload = function() {
+        let sw = img.width, sh = img.height, sx = 0, sy = 0;
+        if (square) { const side = Math.min(sw, sh); sx = (sw - side) / 2; sy = (sh - side) / 2; sw = side; sh = side; }
+        const scale = Math.min(1, maxSize / Math.max(sw, sh));
+        const dw = Math.max(1, Math.round(sw * scale));
+        const dh = Math.max(1, Math.round(sh * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = dw; canvas.height = dh;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ----------------------------- Состояние ----------------------------- */
+let peer = null;
+let localStream = null;
+let audioCtx = null;
+let localSource = null;
+let localAnalyserNode = null;
+let localZeroGain = null;
+let myPeerId = null;
+let hostPeerId = null;
+let roomCode = null;
+let isHost = false;
+let inRoom = false;
+let busy = false;
+let cleaningUp = false;
+let connectMode = null;
+let pendingJoinCode = null;
+let createAttempts = 0;
+let joinTimer = null;
+let meterTimer = null;
+let sessionCounter = 0;
+let micEnabled = true;
+let soundEnabled = true;
+let masterVolume = 1;
+let resumeHintShown = false;
+let localMeter = null;
+const participants = new Map();
+let currentBackground = { mode: 'biome', biome: 'forest' };
+
+/* ----------------------------- Профиль (localStorage) ----------------------------- */
+function loadProfile() {
+  const p = { name: '', avatar: '', color: 'gold', cls: 'warrior' };
+  try {
+    const raw = JSON.parse(localStorage.getItem('tv_profile') || '{}');
+    if (raw && typeof raw === 'object') {
+      if (typeof raw.name === 'string') p.name = raw.name.slice(0, 20);
+      if (typeof raw.avatar === 'string' && raw.avatar.indexOf('data:image/') === 0) p.avatar = raw.avatar;
+      if (FRAME_COLORS.some(function(c) { return c.id === raw.color; })) p.color = raw.color;
+      if (CLASSES.some(function(c) { return c.id === raw.cls; })) p.cls = raw.cls;
+    }
+  } catch (e) {}
+  return p;
+}
+let profile = loadProfile();
+
+function saveProfile() { try { localStorage.setItem('tv_profile', JSON.stringify(profile)); } catch (e) {} }
+
+function publicProfile() {
+  return { name: profile.name || 'Игрок', avatar: profile.avatar || defaultAvatarURL, color: colorHex(profile.color), cls: profile.cls };
+}
+
+/* Защита от мусора/атак из сети: принимаем только валидные поля. */
+function sanitizeProfile(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const name = String(typeof r.name === 'string' ? r.name : 'Игрок').slice(0, 24) || 'Игрок';
+  const color = validColorHex(r.color);
+  const cls = CLASSES.some(function(c) { return c.id === r.cls; }) ? r.cls : 'warrior';
+  let avatar = defaultAvatarURL;
+  if (typeof r.avatar === 'string' && r.avatar.length < 300000 && /^data:image\/(png|jpeg|webp);base64,/.test(r.avatar)) { avatar = r.avatar; }
+  return { name: name, color: color, cls: cls, avatar: avatar };
+}
+
+/* ----------------------------- Пиксель-ассеты ----------------------------- */
+const CLASS_ICON_URL = {};
+let defaultAvatarURL = '';
+
+function renderPixelArt(map, palette, scale) {
+  const h = map.length, w = map[0].length;
+  const canvas = document.createElement('canvas');
+  canvas.width = w * scale; canvas.height = h * scale;
+  const ctx = canvas.getContext('2d');
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const ch = map[y][x];
+      if (ch === '.' || ch === ' ') continue;
+      ctx.fillStyle = palette[ch] || '#ffffff';
+      ctx.fillRect(x * scale, y * scale, scale, scale);
+    }
+  }
+  return canvas.toDataURL('image/png');
+}
+
+function buildPixelAssets() {
+  CLASSES.forEach(function(c) { const art = PIXEL_ART[c.id]; CLASS_ICON_URL[c.id] = renderPixelArt(art.map, art.palette, 4); });
+  defaultAvatarURL = renderPixelArt(PIXEL_ART.guy.map, PIXEL_ART.guy.palette, 8);
+  const logoURL = renderPixelArt(PIXEL_ART.tree.map, PIXEL_ART.tree.palette, 3);
+  $('logoIcon').src = logoURL;
+  const fav = document.createElement('link');
+  fav.rel = 'icon'; fav.href = logoURL;
+  document.head.appendChild(fav);
+}
+
+/* ----------------------------- Тосты и загрузка ----------------------------- */
+function toast(text, type, duration) {
+  type = type || 'info'; duration = duration || 4200;
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = (type === 'error' ? '⚠️ ' : type === 'success' ? '✅ ' : '💬 ') + text;
+  box.appendChild(el);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(function() { el.classList.add('fade'); setTimeout(function() { el.remove(); }, 450); }, duration);
+}
+
+function showLoading(text) { $('loadingText').textContent = text; $('loadingOverlay').classList.remove('hidden'); }
+function hideLoading() { $('loadingOverlay').classList.add('hidden'); }
+
+/* ----------------------------- Фон: пиксельные биомы (SVG) ----------------------------- */
+function pixelCircleSvg(cx, cy, r, fill, opacity) {
+  let rects = '';
+  for (let dy = -r; dy <= r; dy++) {
+    const hw = Math.floor(Math.sqrt(r * r - dy * dy));
+    rects += '<rect x="' + (cx - hw) + '" y="' + (cy + dy) + '" width="' + (hw * 2 + 1) + '" height="1"/>';
+  }
+  return '<g fill="' + fill + '"' + (opacity != null ? ' opacity="' + opacity + '"' : '') + '>' + rects + '</g>';
+}
+
+function mountainLayerSvg(color, baseY, amp, step, rand, phase) {
+  let rects = '';
+  for (let x = 0; x < 480; x += step) {
+    const h = Math.round((Math.sin(x * 0.018 + phase) * 0.5 + 0.5) * amp + rand() * amp * 0.35);
+    const y = baseY - h;
+    rects += '<rect x="' + x + '" y="' + y + '" width="' + step + '" height="' + (270 - y) + '"/>';
+  }
+  return '<g fill="' + color + '">' + rects + '</g>';
+}
+
+function treeSvg(x, groundY, height, cfg, rand, biome) {
+  const top = groundY - height;
+  const cw = 14 + Math.floor(rand() * 10);
+  let s = '<rect x="' + (x - 2) + '" y="' + (top + 10) + '" width="4" height="' + (height - 10) + '" fill="' + cfg.trunk + '"/>';
+  s += '<rect x="' + Math.round(x - cw / 2) + '" y="' + (top + 4) + '" width="' + cw + '" height="9" fill="' + cfg.canopy + '"/>';
+  s += '<rect x="' + Math.round(x - cw / 2 + 3) + '" y="' + top + '" width="' + (cw - 6) + '" height="7" fill="' + cfg.canopy + '"/>';
+  s += '<rect x="' + Math.round(x - cw / 2 - 3) + '" y="' + (top + 11) + '" width="' + (cw + 6) + '" height="7" fill="' + cfg.canopy + '"/>';
+  s += '<rect x="' + (x + 2) + '" y="' + (top + 20) + '" width="7" height="3" fill="' + cfg.trunk + '"/>';
+  if (biome === 'crimson') {
+    s += '<rect x="' + Math.round(x - cw / 2) + '" y="' + (top + 18) + '" width="2" height="5" fill="' + cfg.canopy + '"/>';
+    s += '<rect x="' + Math.round(x + cw / 2 - 2) + '" y="' + (top + 18) + '" width="2" height="6" fill="' + cfg.canopy + '"/>';
+  }
+  if (biome === 'corruption') {
+    s += '<rect x="' + (x - 4) + '" y="' + (top - 5) + '" width="2" height="6" fill="' + cfg.canopy + '"/>';
+    s += '<rect x="' + (x + 3) + '" y="' + (top - 4) + '" width="2" height="5" fill="' + cfg.canopy + '"/>';
+  }
+  return s;
+}
+
+function buildSceneSvg(biome) {
+  const cfg = BIOMES[biome];
+  const rand = makeRng(biome === 'forest' ? 101 : biome === 'crimson' ? 202 : biome === 'corruption' ? 303 : 404);
+  let body = '';
+  if (biome === 'dungeon') {
+    body += '<defs><pattern id="bricks" width="26" height="14" patternUnits="userSpaceOnUse">'
+      + '<rect width="26" height="14" fill="#1b2a52"/>'
+      + '<rect width="26" height="1" y="0" fill="#0e1631"/>'
+      + '<rect width="26" height="1" y="7" fill="#0e1631"/>'
+      + '<rect width="1" height="7" x="0" y="0" fill="#0e1631"/>'
+      + '<rect width="1" height="7" x="13" y="7" fill="#0e1631"/>'
+      + '</pattern></defs>';
+    body += '<rect width="480" height="270" fill="#0d1226"/>';
+    body += '<rect width="480" height="246" fill="url(#bricks)"/>';
+    const tints = ['#22345f', '#1b3a2a', '#3a1b33'];
+    for (let i = 0; i < 26; i++) {
+      const bx = Math.floor(rand() * 18) * 26;
+      const by = Math.floor(rand() * 17) * 7;
+      body += '<rect x="' + bx + '" y="' + by + '" width="13" height="6" fill="' + tints[Math.floor(rand() * 3)] + '" opacity="0.55"/>';
+    }
+    [120, 360].forEach(function(cx) {
+      for (let y = 0; y < 64; y += 8) {
+        body += '<rect x="' + (cx + (y % 16 === 0 ? 0 : 1)) + '" y="' + y + '" width="2" height="5" fill="#3a4a7a"/>';
+      }
+    });
+    [60, 240, 420].forEach(function(tx) {
+      const ty = 96;
+      body += pixelCircleSvg(tx, ty, 26, '#ff9d33', 0.07);
+      body += pixelCircleSvg(tx, ty, 14, '#ffb84d', 0.1);
+      body += '<rect x="' + (tx - 1) + '" y="' + (ty + 3) + '" width="2" height="9" fill="#5a3a1a"/>';
+      body += '<rect x="' + (tx - 2) + '" y="' + (ty - 3) + '" width="4" height="6" fill="#ff9d33"/>';
+      body += '<rect x="' + (tx - 1) + '" y="' + (ty - 6) + '" width="2" height="4" fill="#ffd766"/>';
+    });
+    body += '<rect x="0" y="246" width="480" height="24" fill="#16224a"/>';
+    body += '<rect x="0" y="246" width="480" height="2" fill="#2c3f7a"/>';
+    for (let x = 0; x < 480; x += 26) {
+      body += '<rect x="' + x + '" y="248" width="1" height="22" fill="#0e1631"/>';
+    }
+    body += '<rect x="0" y="259" width="480" height="1" fill="#0e1631"/>';
+  } else {
+    body += '<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">'
+      + '<stop offset="0" stop-color="' + cfg.skyTop + '"/>'
+      + '<stop offset="0.55" stop-color="' + cfg.skyMid + '"/>'
+      + '<stop offset="1" stop-color="' + cfg.skyBot + '"/>'
+      + '</linearGradient></defs>';
+    body += '<rect width="480" height="270" fill="url(#sky)"/>';
+    body += pixelCircleSvg(400, 48, 24, cfg.moon, 0.08);
+    body += pixelCircleSvg(400, 48, 16, cfg.moon);
+    body += '<rect x="392" y="40" width="5" height="4" fill="' + cfg.moonCrater + '"/>';
+    body += '<rect x="404" y="52" width="6" height="5" fill="' + cfg.moonCrater + '"/>';
+    body += '<rect x="396" y="56" width="3" height="3" fill="' + cfg.moonCrater + '"/>';
+    body += mountainLayerSvg(cfg.far, 196, 72, 8, rand, 1.3);
+    body += mountainLayerSvg(cfg.near, 228, 46, 6, rand, 4.1);
+    body += '<rect x="0" y="246" width="480" height="24" fill="' + cfg.ground + '"/>';
+    body += '<rect x="0" y="246" width="480" height="3" fill="' + cfg.grass + '"/>';
+    for (let i = 0; i < 9; i++) {
+      const tx = 14 + Math.floor(rand() * 452);
+      const th = 26 + Math.floor(rand() * 24);
+      body += treeSvg(tx, 248, th, cfg, rand, biome);
+    }
+    for (let i = 0; i < 40; i++) {
+      const gx = Math.floor(rand() * 478);
+      body += '<rect x="' + gx + '" y="' + (243 + Math.floor(rand() * 3)) + '" width="2" height="3" fill="' + cfg.grass + '"/>';
+    }
+  }
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" shape-rendering="crispEdges" preserveAspectRatio="xMidYMax slice">' + body + '</svg>';
+}
+
+function buildStarsSvg(biome) {
+  const rand = makeRng(9001);
+  const color = BIOMES[biome].star;
+  const dungeon = biome === 'dungeon';
+  const count = dungeon ? 46 : 120;
+  let rects = '';
+  for (let i = 0; i < count; i++) {
+    const x = Math.floor(rand() * 480);
+    const y = Math.floor(rand() * (dungeon ? 250 : 170));
+    const size = rand() < 0.85 ? 1 : 2;
+    const op = 0.3 + rand() * 0.7;
+    rects += '<rect x="' + x + '" y="' + y + '" width="' + size + '" height="' + size + '" fill="' + color + '" opacity="' + op.toFixed(2) + '"/>';
+    if (!dungeon && rand() < 0.05) {
+      const soft = (op * 0.6).toFixed(2);
+      rects += '<rect x="' + (x - 2) + '" y="' + y + '" width="5" height="1" fill="' + color + '" opacity="' + soft + '"/>';
+      rects += '<rect x="' + x + '" y="' + (y - 2) + '" width="1" height="5" fill="' + color + '" opacity="' + soft + '"/>';
+    }
+  }
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" shape-rendering="crispEdges" preserveAspectRatio="xMidYMax slice">' + rects + '</svg>';
+}
+
+function saveBackground() {
+  try { localStorage.setItem('tv_bg', JSON.stringify(currentBackground)); }
+  catch (e) {
+    if (currentBackground.mode === 'custom') { toast('Фон применён, но не сохранён: картинка слишком большая для localStorage.', 'info', 5000); }
+  }
+}
+
+function applyBiome(biome, save) {
+  if (!BIOMES[biome]) biome = 'forest';
+  $('bgScene').classList.remove('custom-photo');
+  $('bgScene').style.backgroundImage = svgToUrl(buildSceneSvg(biome));
+  $('bgStars').style.backgroundImage = svgToUrl(buildStarsSvg(biome));
+  $('bgStars').style.display = 'block';
+  currentBackground = { mode: 'biome', biome: biome };
+  document.querySelectorAll('.biome-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.biome === biome); });
+  if (save !== false) saveBackground();
+}
+
+function applyCustomBackground(dataURL, save) {
+  $('bgScene').classList.add('custom-photo');
+  $('bgScene').style.backgroundImage = 'url("' + dataURL + '")';
+  $('bgStars').style.display = 'none';
+  currentBackground = { mode: 'custom', data: dataURL };
+  document.querySelectorAll('.biome-btn').forEach(function(b) { b.classList.remove('active'); });
+  if (save !== false) saveBackground();
+}
+
+function initBackground() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('tv_bg') || 'null'); } catch (e) { saved = null; }
+  if (saved && saved.mode === 'custom' && typeof saved.data === 'string' && saved.data.indexOf('data:image/') === 0) { applyCustomBackground(saved.data, false); }
+  else { applyBiome(saved && saved.biome ? saved.biome : 'forest', false); }
+}
+
+/* ----------------------------- Лобби: профиль ----------------------------- */
+function buildColorSwatches() {
+  const row = $('colorRow');
+  row.innerHTML = '';
+  FRAME_COLORS.forEach(function(c) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'swatch' + (profile.color === c.id ? ' selected' : '');
+    b.style.color = c.hex;
+    b.title = c.name;
+    b.setAttribute('aria-label', 'Цвет рамки: ' + c.name);
+    b.addEventListener('click', function() {
+      profile.color = c.id;
+      saveProfile();
+      row.querySelectorAll('.swatch').forEach(function(el) { el.classList.remove('selected'); });
+      b.classList.add('selected');
+      $('colorName').textContent = c.name;
+      refreshProfilePreview();
+    });
+    row.appendChild(b);
+  });
+  const label = document.createElement('span');
+  label.className = 'color-name';
+  label.id = 'colorName';
+  label.textContent = colorName(profile.color);
+  row.appendChild(label);
+}
+
+function buildClassButtons() {
+  const row = $('classRow');
+  row.innerHTML = '';
+  CLASSES.forEach(function(c) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'class-btn' + (profile.cls === c.id ? ' selected' : '');
+    b.innerHTML = '<img src="' + CLASS_ICON_URL[c.id] + '" alt=""><span>' + c.name + '</span>';
+    b.addEventListener('click', function() {
+      profile.cls = c.id;
+      saveProfile();
+      row.querySelectorAll('.class-btn').forEach(function(el) { el.classList.remove('selected'); });
+      b.classList.add('selected');
+    });
+    row.appendChild(b);
+  });
+}
+
+function refreshProfilePreview() {
+  $('profileAvatarImg').src = profile.avatar || defaultAvatarURL;
+  $('profileAvatarWrap').style.borderColor = colorHex(profile.color);
+}
+
+function validateNick() {
+  const name = $('nickInput').value.trim();
+  if (!name) { toast('Сначала назови своего персонажа — введи ник!', 'error'); $('nickInput').focus(); return false; }
+  profile.name = name.slice(0, 20);
+  saveProfile();
+  return true;
+}
+
+/* ----------------------------- Микрофон и звук ----------------------------- */
+async function acquireMicrophone() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const e = new Error('no-api');
+    e.friendly = 'Браузер не даёт доступ к микрофону. Открой сайт по HTTPS (или с localhost) в современном браузере.';
+    throw e;
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  } catch (err) {
+    const n = err && err.name ? err.name : '';
+    let msg;
+    if (n === 'NotAllowedError' || n === 'SecurityError') { msg = 'Доступ к микрофону запрещён. Разреши микрофон (значок замка в адресной строке) и попробуй снова.'; }
+    else if (n === 'NotFoundError' || n === 'OverconstrainedError') { msg = 'Микрофон не найден. Подключи микрофон и попробуй снова.'; }
+    else if (n === 'NotReadableError' || n === 'AbortError') { msg = 'Микрофон занят другим приложением. Закрой его и попробуй снова.'; }
+    else { msg = 'Не удалось включить микрофон (' + (n || 'неизвестная ошибка') + ').'; }
+    const e = new Error(n || 'mic-error');
+    e.friendly = msg;
+    throw e;
+  }
+}
+
+/* AnalyserNode подключён через нулевой gain — анализ без воспроизведения. */
+function setupLocalAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  audioCtx = new AC();
+  if (audioCtx.state === 'suspended') { audioCtx.resume().catch(function() {}); }
+  localSource = audioCtx.createMediaStreamSource(localStream);
+  localAnalyserNode = audioCtx.createAnalyser();
+  localAnalyserNode.fftSize = 512;
+  localZeroGain = audioCtx.createGain();
+  localZeroGain.gain.value = 0;
+  localSource.connect(localAnalyserNode);
+  localAnalyserNode.connect(localZeroGain);
+  localZeroGain.connect(audioCtx.destination);
+}
+
+function attachRemoteStream(p, stream) {
+  if (!stream) return;
+  if (p.audioEl) {
+    try { p.audioEl.pause(); } catch (e) {}
+    p.audioEl.srcObject = null;
+    p.audioEl.remove();
+    p.audioEl = null;
+  }
+  [p.source, p.analyserNode, p.zeroGain].forEach(function(node) { try { if (node) node.disconnect(); } catch (e) {} });
+  const el = document.createElement('audio');
+  el.autoplay = true;
+  el.setAttribute('playsinline', '');
+  el.srcObject = stream;
+  el.volume = masterVolume;
+  el.muted = !soundEnabled;
+  $('audioContainer').appendChild(el);
+  p.audioEl = el;
+  p.remoteStream = stream;
+  const pr = el.play();
+  if (pr && pr.catch) pr.catch(function() { offerResumeHint(); });
+  if (audioCtx) {
+    const src = audioCtx.createMediaStreamSource(stream);
+    const an = audioCtx.createAnalyser();
+    an.fftSize = 512;
+    const g = audioCtx.createGain();
+    g.gain.value = 0;
+    src.connect(an); an.connect(g); g.connect(audioCtx.destination);
+    p.source = src; p.analyserNode = an; p.zeroGain = g;
+    p.dataArr = new Uint8Array(an.fftSize);
+  }
+}
+
+function resumeAllAudio() {
+  if (audioCtx && audioCtx.state === 'suspended') { audioCtx.resume().catch(function() {}); }
+  participants.forEach(function(p) {
+    if (p.audioEl) { const pr = p.audioEl.play(); if (pr && pr.catch) pr.catch(function() {}); }
+  });
+}
+
+function offerResumeHint() {
+  if (resumeHintShown) return;
+  resumeHintShown = true;
+  toast('Браузер приглушил звук. Нажми в любом месте экрана, чтобы включить его.', 'info', 6000);
+}
+
+/* ----------------------------- Индикаторы громкости (RMS) ----------------------------- */
+function meterTick() {
+  if (!inRoom) return;
+  const now = performance.now();
+  if (localMeter) updateMeter(localMeter, now, true);
+  participants.forEach(function(p) { updateMeter(p, now, false); });
+}
+
+function updateMeter(e, now, isLocal) {
+  if (!e.analyserNode || !e.dataArr || !e.cardEl) return;
+  e.analyserNode.getByteTimeDomainData(e.dataArr);
+  const a = e.dataArr;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) { const v = (a[i] - 128) / 128; sum += v * v; }
+  const rms = Math.sqrt(sum / a.length);
+  if (rms > SPEAK_THRESHOLD) e.lastSpeak = now;
+  const canSpeak = isLocal ? micEnabled : !e.muted;
+  const speaking = canSpeak && e.lastSpeak > 0 && (now - e.lastSpeak) < SPEAK_HOLD_MS;
+  if (speaking !== e.speaking) { e.speaking = speaking; e.cardEl.classList.toggle('speaking', speaking); }
+  e.level = Math.max(rms, e.level * 0.8);
+  const pct = Math.min(100, Math.round(e.level * 380));
+  if (pct !== e.lastPct) { e.lastPct = pct; e.levelEl.style.width = pct + '%'; }
+}
+
+/* ----------------------------- Карточки игроков ----------------------------- */
+function buildCard(p, isLocal) {
+  const card = document.createElement('div');
+  card.className = 'card panel';
+  card.innerHTML =
+    '<div class="card-top">' + (isLocal ? '<span class="tag tag-you">Ты</span>' : '<span></span>') +
+    '<span class="tag tag-host hidden">👑 Хост</span></div>' +
+    '<div class="avatar-wrap"><img class="avatar-img" alt="Аватар"><span class="mute-badge hidden">🔇</span></div>' +
+    '<div class="card-name"></div>' +
+    '<div class="card-class"><img class="class-icon" alt=""><span class="class-name"></span></div>' +
+    '<div class="level-bar"><div class="level-fill"></div></div>';
+  p.cardEl = card;
+  p.nameEl = card.querySelector('.card-name');
+  p.avatarImg = card.querySelector('.avatar-img');
+  p.avatarWrap = card.querySelector('.avatar-wrap');
+  p.classIconEl = card.querySelector('.class-icon');
+  p.classNameEl = card.querySelector('.class-name');
+  p.muteEl = card.querySelector('.mute-badge');
+  p.hostTag = card.querySelector('.tag-host');
+  p.levelEl = card.querySelector('.level-fill');
+  $('cardsGrid').appendChild(card);
+  updateCard(p);
+}
+
+function updateCard(p) {
+  if (!p.cardEl) return;
+  p.nameEl.textContent = p.profile.name;
+  const src = p.profile.avatar || defaultAvatarURL;
+  if (p.avatarImg.getAttribute('src') !== src) p.avatarImg.src = src;
+  p.avatarWrap.style.borderColor = p.profile.color;
+  p.classIconEl.src = CLASS_ICON_URL[p.profile.cls] || CLASS_ICON_URL.warrior;
+  p.classNameEl.textContent = className(p.profile.cls);
+  p.muteEl.classList.toggle('hidden', !p.muted);
+  const showHost = p.id === 'local' ? isHost : p.id === hostPeerId;
+  p.hostTag.classList.toggle('hidden', !showHost);
+}
+
+function ensureParticipant(id) {
+  let p = participants.get(id);
+  if (p) return p;
+  p = {
+    id: id,
+    profile: { name: 'Игрок', avatar: defaultAvatarURL, color: '#ffffff', cls: 'warrior' },
+    muted: false, active: false,
+    dataConn: null, call: null, audioEl: null, remoteStream: null,
+    source: null, analyserNode: null, zeroGain: null, dataArr: null,
+    level: 0, lastSpeak: 0, speaking: false, lastPct: -1,
+    cardEl: null, levelEl: null
+  };
+  participants.set(id, p);
+  buildCard(p, false);
+  updatePlayerCount();
+  return p;
+}
+
+function removeParticipant(id, announce) {
+  const p = participants.get(id);
+  if (!p) return;
+  participants.delete(id);
+  try { if (p.dataConn) p.dataConn.close(); } catch (e) {}
+  try { if (p.call) p.call.close(); } catch (e) {}
+  if (p.audioEl) {
+    try { p.audioEl.pause(); } catch (e) {}
+    p.audioEl.srcObject = null;
+    p.audioEl.remove();
+  }
+  [p.source, p.analyserNode, p.zeroGain].forEach(function(node) { try { if (node) node.disconnect(); } catch (e) {} });
+  if (p.cardEl) p.cardEl.remove();
+  if (announce && p.active) {
+    systemMessage(p.profile.name + ' покинул мир.');
+    if (id === hostPeerId && !isHost) { systemMessage('Хост вышел — новые игроки больше не смогут войти в этот мир.'); }
+  }
+  updatePlayerCount();
+}
+
+function updatePlayerCount() {
+  const n = participants.size + 1;
+  const el = $('playerCount');
+  el.textContent = 'Игроки: ' + n + '/' + MAX_PLAYERS;
+  el.classList.toggle('full', n >= MAX_PLAYERS);
+}
+
+function buildLocalMeter() {
+  localMeter = {
+    id: 'local',
+    profile: publicProfile(),
+    muted: !micEnabled,
+    active: true,
+    analyserNode: localAnalyserNode,
+    dataArr: localAnalyserNode ? new Uint8Array(localAnalyserNode.fftSize) : null,
+    level: 0, lastSpeak: 0, speaking: false, lastPct: -1
+  };
+  buildCard(localMeter, true);
+  $('cardsGrid').prepend(localMeter.cardEl);
+}
+
+/* ----------------------------- Чат (DataConnection) ----------------------------- */
+function appendChatMessage(m) {
+  const box = $('chatMessages');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const div = document.createElement('div');
+  div.className = 'msg' + (m.own ? ' own' : '');
+  const time = document.createElement('span');
+  time.className = 'time';
+  time.textContent = new Date(m.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.style.color = m.color;
+  name.textContent = m.name;
+  const text = document.createElement('span');
+  text.className = 'text';
+  text.innerHTML = linkify(escapeHtml(m.text));
+  div.appendChild(time);
+  div.appendChild(name);
+  div.appendChild(document.createTextNode(': '));
+  div.appendChild(text);
+  box.appendChild(div);
+  while (box.children.length > 200) box.firstChild.remove();
+  if (nearBottom) box.scrollTop = box.scrollHeight;
+}
+
+function systemMessage(text) {
+  const box = $('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'msg system';
+  div.textContent = '✦ ' + text;
+  box.appendChild(div);
+  while (box.children.length > 200) box.firstChild.remove();
+  box.scrollTop = box.scrollHeight;
+}
+
+function sendChatMessage() {
+  const input = $('chatInput');
+  const text = input.value.trim();
+  if (!text || !inRoom) return;
+  const msg = { name: profile.name || 'Игрок', color: colorHex(profile.color), text: text.slice(0, 500), ts: Date.now() };
+  appendChatMessage(Object.assign({}, msg, { own: true }));
+  broadcast(Object.assign({ type: 'chat' }, msg));
+  input.value = '';
+  input.focus();
+}
+
+/* ----------------------------- Сеть: PeerJS full mesh ----------------------------- */
+function safeSend(conn, obj) { try { if (conn && conn.open) conn.send(obj); } catch (e) {} }
+
+function broadcast(obj, exceptId) {
+  participants.forEach(function(p) {
+    if (p.id !== exceptId && p.dataConn && p.dataConn.open) safeSend(p.dataConn, obj);
+  });
+}
+
+function setupDataConnection(conn, initiator) {
+  const session = sessionCounter;
+  const id = conn.peer;
+  const p = ensureParticipant(id);
+  if (p.dataConn && p.dataConn !== conn && p.dataConn.open) { try { conn.close(); } catch (e) {} return; }
+  p.dataConn = conn;
+  const sendHello = function() {
+    if (session !== sessionCounter) return;
+    if (initiator) safeSend(conn, { type: 'hello', profile: publicProfile(), muted: !micEnabled });
+  };
+  if (conn.open) sendHello(); else conn.on('open', sendHello);
+  conn.on('data', function(d) {
+    if (session !== sessionCounter || cleaningUp) return;
+    handleDataMessage(p, conn, d);
+  });
+  conn.on('close', function() {
+    if (session !== sessionCounter || cleaningUp) return;
+    if (p.dataConn === conn) removeParticipant(id, true);
+  });
+  conn.on('error', function() {
+    if (session !== sessionCounter || cleaningUp) return;
+    if (p.dataConn === conn) removeParticipant(id, true);
+  });
+}
+
+function handleDataMessage(p, conn, d) {
+  if (!d || typeof d !== 'object') return;
+  switch (d.type) {
+    case 'hello': {
+      const wasActive = p.active;
+      p.profile = sanitizeProfile(d.profile);
+      p.muted = !!d.muted;
+      p.active = true;
+      updateCard(p);
+      if (isHost && !wasActive) {
+        /* Хост следит за лимитом: максимум 5 игроков в мире. */
+        if (participants.size + 1 > MAX_PLAYERS) {
+          safeSend(conn, { type: 'full' });
+          const session = sessionCounter;
+          setTimeout(function() {
+            if (session !== sessionCounter) return;
+            try { conn.close(); } catch (e) {}
+            removeParticipant(p.id, false);
+          }, 400);
+          break;
+        }
+        /* Отправляем новичку список всех участников, чтобы он позвонил каждому. */
+        const members = [{ id: myPeerId, profile: publicProfile(), muted: !micEnabled }];
+        participants.forEach(function(other) {
+          if (other.id !== p.id && other.active && other.dataConn && other.dataConn.open) {
+            members.push({ id: other.id, profile: other.profile, muted: other.muted });
+          }
+        });
+        safeSend(conn, { type: 'roster', code: roomCode, hostId: myPeerId, members: members });
+        broadcast({ type: 'peer-join', id: p.id, profile: p.profile, muted: p.muted }, p.id);
+        systemMessage(p.profile.name + ' присоединился к миру!');
+        updatePlayerCount();
+      }
+      break;
+    }
+    case 'roster': {
+      if (inRoom || connectMode !== 'join') break;
+      clearTimeout(joinTimer);
+      roomCode = d.code || pendingJoinCode;
+      hostPeerId = d.hostId || hostPeerId;
+      isHost = false;
+      inRoom = true;
+      busy = false;
+      enterRoomScreen();
+      systemMessage('Добро пожаловать в мир! Код мира: ' + roomCode);
+      const members = Array.isArray(d.members) ? d.members.slice(0, MAX_PLAYERS) : [];
+      members.forEach(function(m) {
+        if (!m || !m.id || m.id === myPeerId) return;
+        const mp = ensureParticipant(m.id);
+        mp.profile = sanitizeProfile(m.profile);
+        mp.muted = !!m.muted;
+        mp.active = true;
+        updateCard(mp);
+        if (m.id !== hostPeerId && (!mp.dataConn || !mp.dataConn.open)) {
+          const c = peer.connect(m.id, { reliable: true });
+          setupDataConnection(c, true);
+        }
+        callParticipant(m.id);
+      });
+      updatePlayerCount();
+      break;
+    }
+    case 'full': {
+      exitWorld('В этом мире уже ' + MAX_PLAYERS + ' игроков — мир заполнен!', 'error');
+      break;
+    }
+    case 'peer-join': {
+      if (!inRoom || !d.id || d.id === myPeerId) break;
+      const np = ensureParticipant(d.id);
+      const wasActive = np.active;
+      np.profile = sanitizeProfile(d.profile);
+      np.muted = !!d.muted;
+      np.active = true;
+      updateCard(np);
+      if (!wasActive) systemMessage(np.profile.name + ' присоединился к миру!');
+      updatePlayerCount();
+      break;
+    }
+    case 'chat': {
+      if (!inRoom) break;
+      appendChatMessage({
+        name: String(typeof d.name === 'string' ? d.name : 'Игрок').slice(0, 24),
+        color: validColorHex(d.color),
+        text: String(typeof d.text === 'string' ? d.text : '').slice(0, 500),
+        ts: typeof d.ts === 'number' ? d.ts : Date.now(),
+        own: false
+      });
+      break;
+    }
+    case 'muted': {
+      p.muted = !!d.muted;
+      updateCard(p);
+      break;
+    }
+    case 'leave': {
+      removeParticipant(p.id, true);
+      break;
+    }
+  }
+}
+
+function watchIce(p, pc, session) {
+  if (!pc || !pc.addEventListener) return;
+  pc.addEventListener('iceconnectionstatechange', function() {
+    if (session !== sessionCounter || cleaningUp) return;
+    const st = pc.iceConnectionState;
+    if ((st === 'failed' || st === 'closed') && participants.get(p.id) === p) { removeParticipant(p.id, true); }
+  });
+}
+
+function callParticipant(id) {
+  if (!peer || !localStream) return;
+  const p = ensureParticipant(id);
+  if (p.call) return;
+  const session = sessionCounter;
+  let call = null;
+  try { call = peer.call(id, localStream, { metadata: { profile: publicProfile(), muted: !micEnabled } }); } catch (e) { call = null; }
+  if (!call) { toast('Не удалось позвонить одному из игроков.', 'error'); return; }
+  p.call = call;
+  call.on('stream', function(stream) {
+    if (session !== sessionCounter || cleaningUp) return;
+    if (participants.get(id) === p) attachRemoteStream(p, stream);
+  });
+  call.on('close', function() {
+    if (session !== sessionCounter || cleaningUp) return;
+    if (p.call === call) removeParticipant(id, true);
+  });
+  call.on('error', function() {});
+  watchIce(p, call.peerConnection, session);
+}
+
+function answerIncomingCall(call) {
+  if (!inRoom || !localStream) { try { call.close(); } catch (e) {} return; }
+  if (!participants.has(call.peer) && participants.size + 1 >= MAX_PLAYERS) { try { call.close(); } catch (e) {} return; }
+  const p = ensureParticipant(call.peer);
+  const meta = call.metadata;
+  if (meta && meta.profile && !p.active) {
+    p.profile = sanitizeProfile(meta.profile);
+    p.muted = !!meta.muted;
+    p.active = true;
+    updateCard(p);
+  }
+  if (p.call && p.call !== call) { try { p.call.close(); } catch (e) {} }
+  p.call = call;
+  const session = sessionCounter;
+  call.on('stream', function(stream) {
+    if (session !== sessionCounter || cleaningUp) return;
+    if (participants.get(p.id) === p) attachRemoteStream(p, stream);
+  });
+  call.on('close', function() {
+    if (session !== sessionCounter || cleaningUp) return;
+    if (p.call === call) removeParticipant(p.id, true);
+  });
+  call.on('error', function() {});
+  try { call.answer(localStream); } catch (e) {}
+  watchIce(p, call.peerConnection, session);
+}
+
+function wirePeerCommonEvents(instance) {
+  instance.on('connection', function(conn) {
+    if (cleaningUp || peer !== instance) return;
+    setupDataConnection(conn, false);
+  });
+  instance.on('call', function(call) {
+    if (cleaningUp || peer !== instance) return;
+    answerIncomingCall(call);
+  });
+  instance.on('disconnected', function() {
+    if (cleaningUp || peer !== instance) return;
+    if (!inRoom) { exitWorld('Не удалось подключиться к серверу связи. Проверь интернет.', 'error'); return; }
+    toast('Связь с сервером прервана. Переподключаюсь...', 'info');
+    try { instance.reconnect(); } catch (e) {}
+  });
+  instance.on('close', function() {
+    if (cleaningUp || peer !== instance) return;
+    if (inRoom) exitWorld('Соединение закрыто.', 'info');
+  });
+  instance.on('error', function(err) {
+    if (cleaningUp || peer !== instance) return;
+    handlePeerError(err);
+  });
+}
+
+function handlePeerError(err) {
+  const t = err && err.type ? err.type : 'unknown';
+  if (t === 'unavailable-id') {
+    if (!inRoom && connectMode === 'create') {
+      if (createAttempts < 3) {
+        try { peer.destroy(); } catch (e) {}
+        peer = null;
+        startHostPeer();
+      } else { exitWorld('Не удалось создать свободный мир. Попробуй ещё раз.', 'error'); }
+    } else if (!inRoom) { exitWorld('Не удалось войти: идентификатор занят. Попробуй снова.', 'error'); }
+    return;
+  }
+  if (t === 'peer-unavailable') {
+    const msg = err && err.message ? String(err.message) : '';
+    const m = /Could not connect to peer (\S+)/.exec(msg);
+    const failedId = m ? m[1] : null;
+    if (!inRoom && connectMode === 'join') {
+      exitWorld('Мир с кодом ' + pendingJoinCode + ' не найден. Проверь код — возможно, хост уже вышел.', 'error');
+    } else if (failedId && participants.has(failedId)) {
+      removeParticipant(failedId, true);
+      toast('Не удалось связаться с одним из игроков.', 'error');
+    }
+    return;
+  }
+  if (t === 'browser-incompatible') { exitWorld('Браузер не поддерживает WebRTC. Открой сайт в свежем Chrome, Firefox, Edge или Safari.', 'error'); return; }
+  if (!inRoom) {
+    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' || t === 'ssl-unavailable') {
+      exitWorld('Сервер связи недоступен. Проверь интернет и попробуй позже.', 'error');
+    } else { exitWorld('Ошибка соединения: ' + t + '.', 'error'); }
+    return;
+  }
+  if (t === 'network') { toast('Проблемы с сервером связи. Текущие соединения продолжают работать.', 'error'); return; }
+  toast('Ошибка связи: ' + t + '.', 'error');
+}
+
+function checkPeerLibrary() {
+  if (typeof Peer === 'undefined') { toast('Библиотека PeerJS не загружена. Проверь интернет и обнови страницу.', 'error'); return false; }
+  return true;
+}
+
+/* ----------------------------- Создание / вход / выход ----------------------------- */
+function startHostPeer() {
+  createAttempts += 1;
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(function() {
+    if (!inRoom) exitWorld('Сервер связи не отвечает. Проверь интернет и попробуй снова.', 'error');
+  }, 25000);
+  const code = generateCode();
+  const instance = new Peer(ROOM_PREFIX + code, { debug: 1 });
+  peer = instance;
+  instance.on('open', function(id) {
+    if (cleaningUp || peer !== instance || inRoom) return;
+    clearTimeout(joinTimer);
+    myPeerId = id;
+    hostPeerId = id;
+    roomCode = code;
+    isHost = true;
+    inRoom = true;
+    busy = false;
+    enterRoomScreen();
+    systemMessage('Мир создан! Отправь друзьям код: ' + code);
+    toast('Мир создан! Код: ' + code, 'success', 6000);
+  });
+  wirePeerCommonEvents(instance);
+}
+
+async function createRoom() {
+  if (busy) return;
+  if (!checkPeerLibrary()) return;
+  if (!validateNick()) return;
+  busy = true;
+  connectMode = 'create';
+  createAttempts = 0;
+  showLoading('Создание мира...');
+  try { localStream = await acquireMicrophone(); }
+  catch (err) { busy = false; hideLoading(); toast(err.friendly || 'Не удалось получить микрофон.', 'error', 8000); return; }
+  setupLocalAudio();
+  startHostPeer();
+}
+
+async function joinRoom() {
+  if (busy) return;
+  if (!checkPeerLibrary()) return;
+  if (!validateNick()) return;
+  const code = normalizeCode($('joinCodeInput').value);
+  if (code.length !== CODE_LENGTH || !codeCharsValid(code)) {
+    toast('Код мира — 6 символов (латинские буквы и цифры), например: ' + generateCode() + '.', 'error');
+    return;
+  }
+  busy = true;
+  connectMode = 'join';
+  pendingJoinCode = code;
+  showLoading('Вход в мир ' + code + '...');
+  try { localStream = await acquireMicrophone(); }
+  catch (err) { busy = false; hideLoading(); toast(err.friendly || 'Не удалось получить микрофон.', 'error', 8000); return; }
+  setupLocalAudio();
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(function() {
+    if (!inRoom) exitWorld('Мир ' + code + ' не отвечает. Возможно, хост уже вышел.', 'error');
+  }, 25000);
+  const instance = new Peer({ debug: 1 });
+  peer = instance;
+  instance.on('open', function(id) {
+    if (cleaningUp || peer !== instance || inRoom) return;
+    myPeerId = id;
+    hostPeerId = ROOM_PREFIX + code;
+    const conn = instance.connect(hostPeerId, { reliable: true });
+    setupDataConnection(conn, true);
+  });
+  wirePeerCommonEvents(instance);
+}
+
+function enterRoomScreen() {
+  hideLoading();
+  $('lobbyScreen').classList.add('hidden');
+  $('roomScreen').classList.remove('hidden');
+  $('roomCodeLabel').textContent = roomCode;
+  buildLocalMeter();
+  updatePlayerCount();
+  updateControlButtons();
+  if (meterTimer) clearInterval(meterTimer);
+  meterTimer = setInterval(meterTick, METER_INTERVAL_MS);
+}
+
+function exitWorld(message, type) {
+  if (!cleaningUp && peer) { try { broadcast({ type: 'leave' }); } catch (e) {} }
+  hardCleanup();
+  $('roomScreen').classList.add('hidden');
+  $('lobbyScreen').classList.remove('hidden');
+  if (message) toast(message, type || 'info', 6000);
+}
+
+function hardCleanup() {
+  cleaningUp = true;
+  sessionCounter += 1;
+  clearTimeout(joinTimer);
+  joinTimer = null;
+  if (meterTimer) { clearInterval(meterTimer); meterTimer = null; }
+  Array.from(participants.keys()).forEach(function(id) { removeParticipant(id, false); });
+  participants.clear();
+  if (localMeter && localMeter.cardEl) localMeter.cardEl.remove();
+  localMeter = null;
+  if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+  if (localStream) {
+    localStream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
+    localStream = null;
+  }
+  [localSource, localAnalyserNode, localZeroGain].forEach(function(node) { try { if (node) node.disconnect(); } catch (e) {} });
+  localSource = null;
+  localAnalyserNode = null;
+  localZeroGain = null;
+  if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+  $('cardsGrid').innerHTML = '';
+  $('chatMessages').innerHTML = '';
+  $('audioContainer').innerHTML = '';
+  inRoom = false;
+  isHost = false;
+  busy = false;
+  roomCode = null;
+  myPeerId = null;
+  hostPeerId = null;
+  connectMode = null;
+  pendingJoinCode = null;
+  micEnabled = true;
+  hideLoading();
+  updateControlButtons();
+  cleaningUp = false;
+}
+
+/* ----------------------------- Панель управления ----------------------------- */
+function toggleMic() {
+  if (!localStream) return;
+  micEnabled = !micEnabled;
+  localStream.getAudioTracks().forEach(function(t) { t.enabled = micEnabled; });
+  if (localMeter) { localMeter.muted = !micEnabled; updateCard(localMeter); }
+  broadcast({ type: 'muted', muted: !micEnabled });
+  updateControlButtons();
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  participants.forEach(function(p) { if (p.audioEl) p.audioEl.muted = !soundEnabled; });
+  updateControlButtons();
+}
+
+function setVolume(v) {
+  v = clamp(v, 0, 100);
+  masterVolume = v / 100;
+  $('volumeValue').textContent = v + '%';
+  participants.forEach(function(p) { if (p.audioEl) p.audioEl.volume = masterVolume; });
+  try { localStorage.setItem('tv_volume', String(v)); } catch (e) {}
+}
+
+function updateControlButtons() {
+  const mic = $('btnMic');
+  mic.textContent = micEnabled ? '🎙 Микрофон: Вкл' : '🔇 Микрофон: Выкл';
+  mic.classList.toggle('off', !micEnabled);
+  const snd = $('btnSound');
+  snd.textContent = soundEnabled ? '🔊 Звук: Вкл' : '🔇 Звук: Выкл';
+  snd.classList.toggle('off', !soundEnabled);
+}
+
+/* ----------------------------- События и инициализация ----------------------------- */
+function wireEvents() {
+  $('btnCreate').addEventListener('click', createRoom);
+  $('btnJoin').addEventListener('click', joinRoom);
+  $('joinCodeInput').addEventListener('input', function() { this.value = normalizeCode(this.value); });
+  $('joinCodeInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') joinRoom(); });
+  $('nickInput').addEventListener('input', function() { profile.name = this.value.slice(0, 20); saveProfile(); });
+  $('btnAvatarUpload').addEventListener('click', function() { $('avatarInput').click(); });
+  $('avatarInput').addEventListener('change', async function() {
+    const file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    try {
+      const url = await fileToResizedDataURL(file, 128, true, 0.9);
+      profile.avatar = url;
+      saveProfile();
+      refreshProfilePreview();
+      toast('Аватар обновлён!', 'success', 2500);
+    } catch (err) { toast(err.message || 'Не удалось загрузить аватар.', 'error'); }
+  });
+  $('btnAvatarReset').addEventListener('click', function() { profile.avatar = ''; saveProfile(); refreshProfilePreview(); });
+  $('btnBgMenu').addEventListener('click', function() { $('bgModal').classList.remove('hidden'); });
+  $('btnCloseBg').addEventListener('click', function() { $('bgModal').classList.add('hidden'); });
+  $('bgModal').addEventListener('click', function(e) { if (e.target === this) this.classList.add('hidden'); });
+  document.addEventListener('keydown', function(e) { if (e.key === 'Escape') $('bgModal').classList.add('hidden'); });
+  document.querySelectorAll('.biome-btn').forEach(function(b) {
+    b.addEventListener('click', function() {
+      applyBiome(b.dataset.biome, true);
+      $('bgModal').classList.add('hidden');
+      toast('Биом изменён: ' + BIOMES[b.dataset.biome].title, 'success', 2200);
+    });
+  });
+  $('btnCustomBg').addEventListener('click', function() { $('customBgInput').click(); });
+  $('customBgInput').addEventListener('change', async function() {
+    const file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    try {
+      const url = await fileToResizedDataURL(file, 1600, false, 0.85);
+      applyCustomBackground(url, true);
+      $('bgModal').classList.add('hidden');
+      toast('Свой фон установлен!', 'success', 2500);
+    } catch (err) { toast(err.message || 'Не удалось загрузить фон.', 'error'); }
+  });
+  $('btnCopyCode').addEventListener('click', function() {
+    if (!roomCode) return;
+    copyText(roomCode).then(function() { toast('Код мира скопирован: ' + roomCode, 'success', 2500); })
+      .catch(function() { toast('Не удалось скопировать. Код: ' + roomCode, 'info'); });
+  });
+  $('btnMic').addEventListener('click', toggleMic);
+  $('btnSound').addEventListener('click', toggleSound);
+  $('volumeSlider').addEventListener('input', function() { setVolume(parseInt(this.value, 10) || 0); });
+  $('btnLeave').addEventListener('click', function() { exitWorld('Ты покинул мир. До новых приключений!', 'info'); });
+  $('btnSendChat').addEventListener('click', sendChatMessage);
+  $('chatInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') sendChatMessage(); });
+  document.addEventListener('pointerdown', function() { if (inRoom) resumeAllAudio(); });
+  window.addEventListener('beforeunload', function() {
+    if (inRoom && peer) {
+      try { broadcast({ type: 'leave' }); } catch (e) {}
+      try { peer.destroy(); } catch (e) {}
+    }
+  });
+}
+
+function init() {
+  buildPixelAssets();
+  $('nickInput').value = profile.name;
+  buildColorSwatches();
+  buildClassButtons();
+  refreshProfilePreview();
+  initBackground();
+  wireEvents();
+  let savedVol = 100;
+  try { savedVol = parseInt(localStorage.getItem('tv_volume') || '100', 10); } catch (e) { savedVol = 100; }
+  if (isNaN(savedVol)) savedVol = 100;
+  savedVol = clamp(savedVol, 0, 100);
+  $('volumeSlider').value = String(savedVol);
+  setVolume(savedVol);
+  updateControlButtons();
+  if (typeof Peer === 'undefined') {
+    toast('Не удалось загрузить PeerJS с CDN. Проверь интернет и обнови страницу.', 'error', 12000);
+    $('btnCreate').disabled = true;
+    $('btnJoin').disabled = true;
+  }
+  if (!window.isSecureContext) { toast('Внимание: микрофон работает только на HTTPS или localhost.', 'error', 9000); }
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
