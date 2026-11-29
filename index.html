@@ -1522,7 +1522,7 @@ function startHostPeer() {
     if (!inRoom) exitWorld('Сервер связи не отвечает. Проверь интернет и попробуй снова.', 'error');
   }, 25000);
   const code = generateCode();
-  const instance = new Peer(ROOM_PREFIX + code, { debug: 1 });
+  const instance = new Peer(ROOM_PREFIX + code, { host: 'my-peer-server-kbua.onrender.com', port: 443, path: '/myapp', secure: true, debug: 1 });
   peer = instance;
   instance.on('open', function(id) {
     if (cleaningUp || peer !== instance || inRoom) return;
@@ -1574,7 +1574,7 @@ async function joinRoom() {
   joinTimer = setTimeout(function() {
     if (!inRoom) exitWorld('Мир ' + code + ' не отвечает. Возможно, хост уже вышел.', 'error');
   }, 25000);
-  const instance = new Peer({ debug: 1 });
+  const instance = new Peer({ host: 'my-peer-server-kbua.onrender.com', port: 443, path: '/myapp', secure: true, debug: 1 });
   peer = instance;
   instance.on('open', function(id) {
     if (cleaningUp || peer !== instance || inRoom) return;
